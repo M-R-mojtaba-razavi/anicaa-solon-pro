@@ -1,0 +1,179 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net default catch-all: must be first
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 1. Core Authentication Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // 2. Identity Verification (Zero-Trust Security)
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.email == 'razavi84128@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Fetch the target salon config to verify current user acts as the tenant owner
+    function isSalonOwner(salonId) {
+      return isSignedIn() && (
+        get(/databases/$(database)/documents/salons/$(salonId)).data.ownerEmail == request.auth.token.email ||
+        isAdmin()
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // 3. Schema & Bound Validation Blueprints (Anti-Denial of Wallet)
+
+    function isValidSalon(data) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'ownerEmail', 'plan', 'status', 'createdAt']) &&
+             data.keys().size() <= 15 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.slug is string && data.slug.size() <= 100 &&
+             data.ownerEmail is string && data.ownerEmail.size() <= 128 &&
+             data.plan in ['free', 'pro', 'enterprise'] &&
+             data.status in ['active', 'suspended', 'pending'] &&
+             data.createdAt is string && data.createdAt.size() <= 50;
+    }
+
+    function isValidService(data) {
+      return data.keys().hasAll(['id', 'name', 'category', 'price', 'duration']) &&
+             data.keys().size() <= 10 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.category is string && data.category.size() <= 50 &&
+             data.price is number && data.price >= 0 && data.price <= 100000000 &&
+             data.duration is number && data.duration > 0 && data.duration <= 1440;
+    }
+
+    function isValidStaff(data) {
+      return data.keys().hasAll(['id', 'name', 'role', 'services', 'commission', 'schedule']) &&
+             data.keys().size() <= 12 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.role is string && data.role.size() <= 100 &&
+             data.services is list && data.services.size() <= 100 &&
+             data.commission is number && data.commission >= 0 && data.commission <= 100 &&
+             data.schedule is map;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'name', 'phone', 'category', 'totalSpent', 'loyaltyPoints']) &&
+             data.keys().size() <= 12 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.category in ['VIP', 'Regular', 'New', 'Loyal'] &&
+             data.totalSpent is number && data.totalSpent >= 0 &&
+             data.loyaltyPoints is number && data.loyaltyPoints >= 0;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['id', 'salonId', 'customerId', 'customerName', 'customerPhone', 'serviceId', 'serviceName', 'staffId', 'staffName', 'date', 'time', 'price', 'duration', 'status', 'paymentStatus']) &&
+             data.keys().size() <= 20 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.salonId is string && data.salonId.size() <= 128 &&
+             data.customerId is string && data.customerId.size() <= 128 &&
+             data.customerName is string && data.customerName.size() <= 100 &&
+             data.customerPhone is string && data.customerPhone.size() <= 30 &&
+             data.serviceId is string && data.serviceId.size() <= 128 &&
+             data.serviceName is string && data.serviceName.size() <= 100 &&
+             data.staffId is string && data.staffId.size() <= 128 &&
+             data.staffName is string && data.staffName.size() <= 100 &&
+             data.date is string && data.date.size() <= 50 &&
+             data.time is string && data.time.size() <= 20 &&
+             data.price is number && data.price >= 0 &&
+             data.duration is number && data.duration > 0 &&
+             data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+             data.paymentStatus in ['paid', 'unpaid', 'refunding'];
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['id', 'salonName', 'subject', 'status', 'priority', 'date']) &&
+             data.keys().size() <= 10 &&
+             data.id is string && data.id.size() <= 128 &&
+             data.salonName is string && data.salonName.size() <= 100 &&
+             data.subject is string && data.subject.size() <= 200 &&
+             data.status in ['open', 'closed', 'pending'] &&
+             data.priority in ['low', 'medium', 'high'] &&
+             data.date is string && data.date.size() <= 50;
+    }
+
+    function isValidPromo(data) {
+      return data.keys().hasAll(['code', 'discount', 'type', 'codeName']) &&
+             data.keys().size() <= 8 &&
+             data.code is string && data.code.size() <= 50 &&
+             data.discount is number && data.discount >= 0 &&
+             data.type in ['percent', 'fixed'] &&
+             data.codeName is string && data.codeName.size() <= 100;
+    }
+
+    // 4. Fortress Match Rules
+
+    // Tenants Collection
+    match /salons/{salonId} {
+      allow read: if true; // Public can see active salon profiles and pages
+      allow create: if isSignedIn() && isValidId(salonId) && isValidSalon(incoming()) && (incoming().ownerEmail == request.auth.token.email || isAdmin());
+      allow update: if (isSalonOwner(salonId) || isAdmin()) && isValidSalon(incoming()) && (incoming().ownerEmail == existing().ownerEmail || isAdmin());
+      allow delete: if isAdmin();
+
+      // Nested Services per salon
+      match /services/{serviceId} {
+        allow read: if true;
+        allow write: if isSalonOwner(salonId) && isValidId(serviceId) && (request.method == "delete" || isValidService(incoming()));
+      }
+
+      // Nested Staff list
+      match /staff/{staffId} {
+        allow read: if true;
+        allow write: if isSalonOwner(salonId) && isValidId(staffId) && (request.method == "delete" || isValidStaff(incoming()));
+      }
+
+      // Nested CRM Customers directory (Private to Salon)
+      match /customers/{customerId} {
+        allow read, write: if isSalonOwner(salonId) && isValidId(customerId) && (request.method == "delete" || isValidCustomer(incoming()));
+      }
+
+      // Nested Appointment book
+      match /appointments/{appointmentId} {
+        allow read: if isSalonOwner(salonId) || (isSignedIn() && (resource.data.customerId == request.auth.uid || resource.data.customerPhone == request.auth.token.phone_number));
+        allow create: if isValidId(appointmentId) && isValidAppointment(incoming()) && incoming().salonId == salonId && (isSalonOwner(salonId) || isSignedIn());
+        allow update: if isSalonOwner(salonId) && isValidAppointment(incoming()) && incoming().salonId == salonId;
+        allow delete: if isSalonOwner(salonId) || isAdmin();
+      }
+    }
+
+    // Platform Support Tickets
+    match /tickets/{ticketId} {
+      allow read: if isAdmin() || (isSignedIn() && (resource.data.salonName is string));
+      allow create: if isSignedIn() && isValidId(ticketId) && isValidSupportTicket(incoming());
+      allow update: if isAdmin() && isValidSupportTicket(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // Globals / Promotions
+    match /promos/{promoId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

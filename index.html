@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>My Google AI Studio App</title>
+    <script>
+      (function() {
+        try {
+          var originalFetch = window.fetch;
+          var customFetch = originalFetch;
+          try {
+            Object.defineProperty(window, 'fetch', {
+              get: function() { return customFetch || originalFetch; },
+              set: function(val) { customFetch = val; },
+              configurable: true,
+              enumerable: true
+            });
+          } catch (e1) {
+            try {
+              Object.defineProperty(Window.prototype, 'fetch', {
+                get: function() { return customFetch || originalFetch; },
+                set: function(val) { customFetch = val; },
+                configurable: true,
+                enumerable: true
+              });
+            } catch (e2) {
+              var proto = window;
+              while (proto) {
+                try {
+                  var desc = Object.getOwnPropertyDescriptor(proto, 'fetch');
+                  if (desc && desc.configurable) {
+                    Object.defineProperty(proto, 'fetch', {
+                      get: function() { return customFetch || originalFetch; },
+                      set: function(val) { customFetch = val; },
+                      configurable: true,
+                      enumerable: true
+                    });
+                    break;
+                  }
+                } catch (e) {}
+                proto = Object.getPrototypeOf(proto);
+              }
+            }
+          }
+        } catch (globalError) {
+          console.warn('Fetch helper script warning:', globalError);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

@@ -1,0 +1,6 @@
+{
+  "name": "Anika",
+  "description": "Professional and modern SaaS platform for beauty salon and barbershop management (Anika)",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
